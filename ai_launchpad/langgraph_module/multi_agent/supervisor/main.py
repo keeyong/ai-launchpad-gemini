@@ -1,3 +1,20 @@
+"""
+Multi-Agent Supervisor entry point
+
+Uses the Rich library to stream each agent's output in color-coded panels.
+
+    🎯 Supervisor  — green panel
+    🔬 Researcher  — cyan panel
+    ✍️  Copywriter — magenta panel
+
+## How to run
+    # from the project root
+    uv run python -m ai_launchpad.langgraph_module.multi_agent.supervisor.main
+
+    # or
+    cd ai_launchpad/langgraph_module/multi_agent/supervisor
+    uv run python main.py
+"""
 from dotenv import load_dotenv
 from langgraph.graph import StateGraph
 from langgraph.types import RunnableConfig
@@ -123,8 +140,10 @@ async def stream_graph_responses(
                     current_tool_args += args
             else:
                 # Just accumulate content for panel display
-                if message_chunk.content:
-                    current_content += message_chunk.content
+                # Gemini thinking models stream content as a list of blocks,
+                # so use .text to extract just the text (ignores thinking blocks).
+                if message_chunk.text:
+                    current_content += message_chunk.text
         else:
             # Handle other message types
             pass
@@ -154,8 +173,11 @@ async def stream_graph_responses(
 
 
 async def main():
-    """Main function to run the supervisor with subgraphs."""
-    # Create console without fixed width - let it be responsive
+    """Run the Multi-Agent Supervisor.
+
+    Orchestrates work in the order Supervisor → Researcher(s) → Copywriter.
+    Uses the Rich library to display each agent's output in color-coded panels.
+    """
     console = Console()
 
     try:
@@ -166,8 +188,13 @@ async def main():
 
         # Welcome panel with responsive width
         welcome_panel = Panel(
-            "Multi-Agent Supervisor with Subgraphs\nType 'exit' or 'quit' to stop",
-            title="🚀 AI Launchpad",
+            "[bold]Multi-Agent Supervisor[/bold]\n\n"
+            "🎯 [green]Supervisor[/green]  — planning and task delegation\n"
+            "🔬 [cyan]Researcher[/cyan]  — web search and research report generation\n"
+            "✍️  [magenta]Copywriter[/magenta] — content writing based on reports\n\n"
+            "[dim]Example: 'Write a LinkedIn post about how AI is changing software development'\n"
+            "Quit: 'exit' or 'quit'[/dim]",
+            title="🚀 AI Launchpad — Multi-Agent Supervisor",
             border_style="blue",
             title_align="center",
             padding=(1, 2),  # Add padding to welcome panel
@@ -201,6 +228,13 @@ if __name__ == "__main__":
     import nest_asyncio
     nest_asyncio.apply()
     asyncio.run(main())
-    
-# Example prompts
-# write a linkedin post on the top AI tools that small businesses and entrepreneurs need to be using to scale their businesses. include real-world examples and case studies where businesses are using these tools to scale their business with real numbers. include a call to action at the end for readers to follow me for more actionable playbooks on how to generate real value for their business.
+
+
+# ─── Example requests ─────────────────────────────────────────────────────────
+# Write a LinkedIn post about how AI agents are changing the way we work
+#
+# Write a blog post about the top AI tools for entrepreneurs with real-world
+# examples and case studies. Include actual numbers and results.
+#
+# Write a LinkedIn post on how MCP (Model Context Protocol) is unlocking
+# new possibilities for AI agents. Include practical examples.

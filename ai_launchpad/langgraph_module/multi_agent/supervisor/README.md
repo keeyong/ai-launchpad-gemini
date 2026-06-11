@@ -1,34 +1,134 @@
 # Multi-Agent Supervisor
 
-## Video
+A multi-agent system implemented with the Supervisor pattern.
+The Supervisor orchestrates the Researcher and Copywriter sub-agents to generate LinkedIn/blog content.
 
-[![Multi Agent Supervisor in Langgraph](../../../static/thumbnails/multi-agents2.png)](https://www.youtube.com/watch?v=rwqGQEzXF-o)
+## Overall structure
 
-## Getting Started
+```
+User
+  ↓
+Supervisor (orchestrator) ── gemma-4-31b-it
+  │
+  ├─→ call_researcher → Researcher subgraph ── gemma-4-31b-it
+  │     ├─ search_web              (Tavily web search)
+  │     ├─ extract_content_from_webpage  (extract webpage content)
+  │     └─ generate_research_report     (generate report → save to research_reports)
+  │
+  ├─→ call_researcher (repeat as needed — multiple times per topic)
+  │
+  └─→ call_copywriter → Copywriter subgraph ── gemma-4-31b-it
+        ├─ review_research_reports  (look up reports)
+        ├─ generate_linkedin_post   (LinkedIn post → save to ai_files/)
+        └─ generate_blog_post       (blog post → save to ai_files/)
+```
 
-See the `Getting Started` section in the root [README](../../../../README.md) for step-by-step instructions on how to install the repo and run the projects.
+## Role of each file
 
-## Supervisor Pattern
+| File | Role |
+|---|---|
+| `main.py` | Entry point — streaming output via a Rich terminal UI |
+| `supervisor.py` | Parent graph — talks with the user, delegates tasks to sub-agents |
+| `researcher.py` | Subgraph 1 — web search + research report generation |
+| `copywriter.py` | Subgraph 2 — content writing (LinkedIn/blog) based on reports |
+| `prompts/` | System prompts for each agent |
+| `example_content/` | Examples of strong content for the copywriter to reference |
+| `ai_files/` | Folder where generated content is saved (created automatically) |
 
-![Supervisor Graph](../../../static/supervisor-graph.png)
+## How to run
 
-This multi-agent example uses a supervisor agent to coordinate the work of multiple sub-agents. The supervisor agent is responsible for interacting with the user and managing the workflow. The sub-agents perform specific tasks delegated by the supervisor, but never interact with the user directly.
+Run from the project root (`ai-launchpad/`):
 
-The supervisor pattern is well suited for use cases where there are clear handoffs between different agents with specialized capabilities. The supervisor can be thought of as a project manager or program coordinator that oversees the work of multiple agents and ensures that the overall goal is achieved. It's also useful when you have sub-agent workflows that can be ran independently and in parallel.
+```bash
+uv run python -m ai_launchpad.langgraph_module.multi_agent.supervisor.main
+```
 
-## Multi-Agents in Langgraph
+Or directly from the supervisor folder:
 
-The beauty of Langgraph is that it's a low-level framework that allows you to build any multi-agent pattern you want. Because of its inherent flexibility, there are multiple ways you can build multi-agent patterns, namely: using subgraphs, or through tool calling. We are going to focus on the subgraph implementation for a few reasons:
+```bash
+cd ai_launchpad/langgraph_module/multi_agent/supervisor
+uv run python main.py
+```
 
-1. Tool-calling is covered extensively online as well as in many examples in this repo, like the [effective_agents](../../effective_agents/README.md) module. So it should be more familiar to most people.
-2. Subgraphs are a powerful feature of Langgraph that isn't covered as much and I think it's important to understand.
-3. Calling agents through tool calling becomes necessary if you have remote graphs that might be served through an MCP or other API.
-4. If you're building multi-agents in the same application, sub-graphs give you better control and observability. Tracing with Langsmith for example automatically captures all node and tool executions from all of the sub-graphs.
+## Required API keys
 
-## Langchain Supervisor Library
+```
+GOOGLE_API_KEY=...    # Gemma model (Google AI)
+TAVILY_API_KEY=...    # web search (Researcher agent)
+```
 
-![Supervisor Graph](../../../static/langchain-supervisor.png)
+## Example requests
 
-Langchain also created a dedicated library for the supervisor pattern. If you're interested in a higher-level implementation of the supervisor pattern, check out the [`langgraph-supervisor-py`](https://github.com/langchain-ai/langgraph-supervisor-py).
+```
+Write a LinkedIn post about how AI agents are changing the way we work
 
-However, I think it's important to understand at a lower level how this pattern works so I still recommend starting with the code in this directory.
+Write a blog post about the top AI tools for entrepreneurs with real-world
+examples and case studies. Include actual numbers and results.
+
+Write a LinkedIn post on how MCP (Model Context Protocol) is unlocking
+new possibilities for AI agents. Include practical examples.
+```
+
+## Core concepts
+
+### Subgraph
+Each agent (researcher, copywriter) is implemented as an independent LangGraph graph.
+Subgraphs are compiled **without a checkpointer** and inherit the parent (supervisor) checkpointer.
+
+```python
+# Subgraph — compiled without a checkpointer
+graph = builder.compile()
+
+# Parent graph — checkpointer set (inherited by subgraphs)
+graph = builder.compile(checkpointer=MemorySaver())
+```
+
+### Shared State
+The `research_reports` field is shared across supervisor ↔ researcher ↔ copywriter.
+The field name and reducer (`operator.add`) must match so LangGraph automatically merges subgraph results into the parent state.
+
+```python
+# All three State classes declare the same field
+research_reports: Annotated[list, operator.add] = []
+```
+
+### Command primitive
+Within a tool, it handles **state update + specifying the next node** at the same time.
+A regular ToolNode always returns to the node that called it, but with Command you can jump directly to the node you want.
+
+```python
+# Inside the handoff_to_subagent tool
+return Command(
+    goto="call_researcher",   # the node to move to next
+    update={"task_description": task_description, ...}
+)
+```
+
+### Separation of agent roles
+The Supervisor passes only the task description to the sub-agents (not the full conversation history).
+Because each agent focuses only on its own role, the context stays uncontaminated.
+
+```python
+# supervisor → researcher: pass only the task description
+research_response = await research_agent.ainvoke(
+    input={"messages": [HumanMessage(content=state.task_description)]},
+)
+```
+
+## Notes
+
+### Rate Limit (429 error)
+Because a multi-agent system has the Supervisor + Researcher + Copywriter call the API in succession,
+it reaches the free-tier limit much faster than a single agent.
+
+- `gemma-4-31b-it` free tier: 30 requests per minute
+- If you hit a 429 error, just wait a minute and retry
+
+### Location of generated files
+Content is saved as markdown files in the `ai_files/` directory (created automatically).
+
+## References
+
+- [LangGraph subgraph docs](https://langchain-ai.github.io/langgraph/concepts/subgraphs/)
+- [LangGraph Command primitive](https://langchain-ai.github.io/langgraph/concepts/low_level/#command)
+- [langgraph-supervisor-py](https://github.com/langchain-ai/langgraph-supervisor-py) — high-level Supervisor library

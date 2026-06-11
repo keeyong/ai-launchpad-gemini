@@ -29,3 +29,10 @@ temp
 
 # User files
 ai_files/
+
+# Vim swap files
+*.swp
+
+# Generated example artifacts
+post_preview.html
+generated_image.png

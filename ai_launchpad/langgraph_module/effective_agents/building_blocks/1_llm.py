@@ -1,43 +1,50 @@
 """
-LLMs are the brains or intelligence of AI agents and applications.
+LLM Basics — The Starting Point of LangGraph
 
-## KEY TAKEAWAYS
-1. LLMs are stateless. Each API call is independent. Each time you invoke the LLM or a Langgraph graph, it has no memory of previous interactions.
-2. To go from LLMs to agents, we require 3 additional components: memory or state, tools or the ability to act, and agency or the ability to make decisions.
+An LLM is the brain of an agent. But a basic LLM alone cannot be an agent.
+The goal of this file is to understand the most important property of an LLM: being 'stateless'.
+
+## Key Concepts
+1. LLMs are stateless — every API call is independent and does not remember previous conversations.
+2. To evolve from an LLM into an agent, three things are needed:
+   - Memory: maintaining conversation history
+   - Tools: the ability to act on the environment
+   - Agency: the ability to decide the next action on its own
+
+## How to Run
+    uv run python building_blocks/1_llm.py
 """
 from dotenv import load_dotenv
-
-# For Langgraph applications we can use the OpenAI integration from Langchain (ChatOpenAI)
-from langchain_openai import ChatOpenAI
-# This gives several benefits including automatic tracing and observability if using LangSmith
-# Langchain has similar integrations for almost all LLM providers
+from langchain_google_genai import ChatGoogleGenerativeAI
 
 load_dotenv()
 
-# You can think of the LLM as the brains or intelligence of the agent
-# However this basic LLM is missing several critical components to make it an agent
-# 1. Memory or state
-# 2. Tools or the ability to act
-# 3. Agency or the ability to make decisions
-llm = ChatOpenAI(
-    name="Jude",
-    model="gpt-4.1-mini-2025-04-14",
+# LangChain's Google Gemini integration — since it uses the same interface as ChatOpenAI,
+# you can swap just the model with almost no changes to the LangGraph code
+llm = ChatGoogleGenerativeAI(
+    model="gemma-4-31b-it",
     temperature=0.1,
 )
+
+print("=" * 50)
+print("  📌 LLM Basics: Understanding the Stateless Property")
+print("=" * 50)
 
 
 #################################
 # LLMs are Stateless
 #################################
 
-# We first introduce ourselves to Jude
-response = llm.invoke("Hello Jude! I'm Kenny.")
+print("\n[Step 1] Introduce yourself, then ask for your name")
+print("-" * 40)
 
-print(response.content)
+# First conversation: tell it your name
+response = llm.invoke("Hello! I'm Keeyong.")
+print(f"LLM response: {response.content}")
 
-# Jude doesn't have any memory so is unaware of our previous message
+# Second conversation: check whether it remembers the name
+# → Since the LLM is stateless, it cannot remember the previous conversation
 response = llm.invoke("What's my name?")
-
-print(response.content)
-    
-# Each invocation is an independen API call and has no memory of previous interactions
+print(f"\nLLM response (name question): {response.content}")
+print("\n⚠️  The LLM does not know the name — because each call is an independent API request.")
+print("   Unless you pass the previous conversation, the LLM remembers nothing.")

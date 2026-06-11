@@ -1,15 +1,21 @@
 """
-Prompt chaining is useful for complex workflows that require multiple steps to complete.
+Prompt Chaining — Breaking Down a Complex Task into Steps
 
-The example we'll build here is a blog post creation workflow with 3 main steps: outline, draft, and SEO optimization.
+A pattern that splits a complex task into multiple steps, connecting each step's output to the next step's input.
 
-## KEY TAKEAWAYS
-1. Breaking down a complex task into multiple steps allows us to have fine-grained control over the output of each step.
-2. We can use the output of one step as the input to the next step. This allows us to build complex workflows by chaining together multiple prompts. Using multiple prompts also separates concerns which minimizes model hallucinations and context distraction. 
-3. Task decomposition also allows us to highly optimize each step independently.
+Example: Blog post generation workflow
+    outline → draft → seo_optimization (SEO optimization)
+
+## Key Concepts
+1. Task decomposition: splitting a complex task into clear steps lets you optimize each step independently.
+2. Separation of concerns: since each node handles only one task, it reduces model confusion and hallucination.
+3. Controllability: storing each step's output in State makes debugging/inspection easy.
+
+## How to Run
+    uv run python workflows/3_prompt_chaining.py
 """
 from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
+from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.tools import tool
 from pydantic import BaseModel
 from typing import Annotated
@@ -19,114 +25,135 @@ from langgraph.prebuilt import ToolNode
 
 load_dotenv()
 
-llm = ChatOpenAI(
-    name="Jude",
-    model="gpt-4.1-mini-2025-04-14",
+llm = ChatGoogleGenerativeAI(
+    model="gemma-4-31b-it",
     temperature=0.1,
 )
 
-# For this workflow we'll initiate a state with the message history and also 3 fields for the outline, draft, and final output. These correspond to the 3 main steps of the workflow.
+print("=" * 50)
+print("  📌 Prompt Chaining: Blog Writing Workflow")
+print("  outline → draft → SEO optimization")
+print("=" * 50)
+
+
+#################################
+# State
+#################################
+
+# Store each step's result in a separate field → easy debugging and inspection of intermediate results
 class WorkflowState(BaseModel):
-    """The state for our workflow."""
+    """Blog writing workflow state"""
     messages: Annotated[list, add_messages] = []
+    topic: str = ""        # User-provided topic
+    outline: str = ""      # Step 1: outline
+    draft: str = ""        # Step 2: draft
+    final: str = ""        # Step 3: SEO-optimized final version
 
-    outline: str | None = None
-    draft: str | None = None
-    final: str | None = None
 
-# We'll define a dummy research tool that just gets a summary for a topic from the LLM.
-# In a real-world scenario, this tool would query a search engine or perform RAG over your own data, and optimize the returned context
-@tool
-def research_topic(topic: str) -> str:
-    """Search the web for a query"""
-    reponse = llm.invoke([f"Give a comprehensive but concise summary of the topic: {topic}"])
-    return f"<TOOL RESPONSE> \n\n{reponse.content}"
+#################################
+# Step 1: Generate Outline
+#################################
 
-tools = [research_topic]
-llm_with_research_tool = llm.bind_tools(tools)
+def generate_outline(state: WorkflowState):
+    """Takes a topic and generates a blog outline."""
+    print("\n[Step 1] Generating outline...")
+    system_prompt = SystemMessage(content="""
+    You are a blog outline creator. Create a clear, structured outline for a blog post.
 
-# The first step is to create an outline for the blog post. Notice that we're specifying some requirements for the outline
-def create_outline(state: WorkflowState):
-    system_prompt = SystemMessage(content="""You are a world class writer. Your job is to create an outline for a blog post based on the given topic. To create a good outline, you should research the topic by calling the 'research_topic' tool. Ensure the outline includes an introduction, a conclusion which always includes a call to action to my youtube video, a maximum of 3 sections in the body.
+    Requirements:
+    - Include an introduction, 3 main sections, and a conclusion
+    - Each section should have 2-3 bullet points
+    - Keep it concise and focused
+
+    Respond with only the outline.
     """)
-    response = llm_with_research_tool.invoke([system_prompt] + state.messages)
-    if isinstance(response, AIMessage) and response.tool_calls:
-        return {"messages": [response]}
-    return {"outline": response.content}
+    response = llm.invoke([system_prompt] + state.messages)
+    print(f"✅ Outline generation complete ({len(response.text)} chars)")
+    return {"outline": response.text, "messages": [response]}
 
-# We can use a conditional edge as a gate to check that our outline meets the requirements and route based on the result
-def check_outline_gate(state: WorkflowState) -> str:
-    """This is a conditional edge which allows us to route the graph based on some condition"""
-    last_message = state.messages[-1]
-    if isinstance(last_message, AIMessage) and last_message.tool_calls:
-        return "tools"
-    elif state.outline:
-        response = llm.invoke(f"""<Requirements>
-        1. Has an introduction section
-        2. Has a conclusion section with a call to action to my youtube video
-        3. Has a maximum of 3 sections in the body
-        4. Uses at least 3 emojis
-        </Requirements>
-        
-        <Outline>
-        {state.outline}
-        </Outline>
-        
-        Ensure the outline meets the requirements. If the outline does not meet the requirements, response with FAIL. If it does, response with PASS. 
-        """)
-        if response.content == "PASS":
-            return "write_draft"
-    return END
 
-# If the outline meets the requirements, we can write the draft
-def write_draft(state: WorkflowState):
-    response = llm.invoke(f"You are a world class writer. Write a short blog post based on the outline below: \n\n{state.outline}")
-    return {"draft": response.content}
+#################################
+# Step 2: Write Draft
+#################################
 
-# Finally, we can optimize the draft for SEO
-def optimize_seo(state: WorkflowState):
-    response = llm.invoke(f"You are a world class writer and SEO expert. Your job is to revise the blog post draft to improve readability, increase engagement, and optimize for SEO. Rewrite the following draft: \n\n{state.outline}")
-    return {"final": response.content}
+def generate_draft(state: WorkflowState):
+    """Writes a blog draft based on the outline."""
+    print("\n[Step 2] Writing draft...")
+    system_prompt = SystemMessage(content=f"""
+    You are a blog writer. Write a complete blog post draft based on this outline:
 
-# We build the graph as before with the additional nodes and edges
+    <Outline>
+    {state.outline}
+    </Outline>
+
+    Requirements:
+    - 600-800 words
+    - Engaging and informative tone
+    - Practical examples where relevant
+
+    Respond with only the draft.
+    """)
+    response = llm.invoke([system_prompt] + state.messages)
+    print(f"✅ Draft writing complete ({len(response.text)} chars)")
+    return {"draft": response.text, "messages": [response]}
+
+
+#################################
+# Step 3: SEO Optimization
+#################################
+
+def seo_optimization(state: WorkflowState):
+    """Refines the draft into an SEO-optimized final version."""
+    print("\n[Step 3] Optimizing for SEO...")
+    system_prompt = SystemMessage(content=f"""
+    You are an SEO expert. Optimize this blog post draft for search engines.
+
+    <Draft>
+    {state.draft}
+    </Draft>
+
+    Requirements:
+    - Add a compelling meta description (150-160 chars)
+    - Add 5 relevant SEO keywords at the top
+    - Optimize headings with keywords
+    - Keep the original content intact
+
+    Respond with the optimized post.
+    """)
+    response = llm.invoke([system_prompt] + state.messages)
+    print(f"✅ SEO optimization complete ({len(response.text)} chars)")
+    return {"final": response.text, "messages": [response]}
+
+
+#################################
+# Graph Construction
+#################################
+
+# Connect the nodes in order: outline → draft → seo → END
 builder = StateGraph(WorkflowState)
 
-builder.add_node(create_outline)
-builder.add_node(write_draft)
-builder.add_node(optimize_seo)
-builder.add_node("tools", ToolNode(tools))
+builder.add_node(generate_outline)
+builder.add_node(generate_draft)
+builder.add_node(seo_optimization)
 
-builder.set_entry_point("create_outline")
-
-builder.add_conditional_edges(
-    "create_outline",
-    check_outline_gate,
-    {
-        "tools": "tools",
-        END: END,
-        "write_draft": "write_draft",
-    }
-)
-
-builder.add_edge("tools", "create_outline")
-builder.add_edge("write_draft", "optimize_seo")
-builder.add_edge("optimize_seo", END)
+builder.set_entry_point("generate_outline")
+builder.add_edge("generate_outline", "generate_draft")
+builder.add_edge("generate_draft", "seo_optimization")
+builder.add_edge("seo_optimization", END)
 
 graph = builder.compile()
 
-# Visualize the graph
-from IPython.display import Image
-Image(graph.get_graph().draw_mermaid_png())
+# Run
+topic = "Why MCP (Model Context Protocol) is changing how AI agents work"
+print(f"\nTopic: {topic}")
 
-response = graph.invoke(WorkflowState(messages=["Write a blog post about SEO optimization of Youtube Videos"]))
+response = graph.invoke(WorkflowState(
+    messages=[topic],
+    topic=topic,
+))
 
-# Because are returned the complete state after the graph run, we can immediately access the output of each step which we saved to the state
-print(response['outline'])
-print(response['draft'])
-print(response['final'])
-
-# You can compare the output to a normal LLM response
-result = llm.invoke("Write a blog post about SEO optimization of Youtube Videos")
-print(result.content)
-
-# By using prompt chaining you gain fine-grained control over each step of the process. This is useful when you want a high level of control over the final output, or when you want to break down a complex task into multiple steps.
+print("\n" + "=" * 50)
+print("  📄 Final Result")
+print("=" * 50)
+print(f"\n[Outline]\n{response['outline']}")
+print(f"\n[Final Version (SEO Optimized)]\n{response['final']}")

@@ -1,31 +1,82 @@
 # Agent With MCP
 
-In this tutorial, we build on the customer service agent from the `agent_from_scratch` module. You're going to learn how to take your AI agents and applications to the next level by connecting them to any number of external tools, resources, and prompts using MCP. You will learn how to build your own MCP server, create a client that can connect to multiple MCP servers, and how to use the client to call tools, retrieve resources, and execute prompts.
+A version of `agent_from_scratch`'s customer service agent restructured using the MCP (Model Context Protocol) approach.
 
-If you haven't already, watch the first video on [building agents from scratch](https://youtu.be/gKOwIqBcEZA?si=i6ftvgbFeTX42Wk2)!
+## Key differences from agent_from_scratch
 
-## Video
+| | agent_from_scratch/6_agent.py | agent_with_mcp/main.py |
+|---|---|---|
+| **Tool location** | Defined directly in the agent code | Separated into MCP servers |
+| **Adding tools** | Requires modifying the agent code | Just add the server to mcp_config.json |
+| **Reusability** | Usable only by that agent | Can be shared by other agents/apps |
+| **Deployment** | Single process | Each server can be deployed independently |
 
-[![Agent with MCP](../../static/thumbnails/mcp_agents2.png)](https://youtu.be/s8loawTCDvc)
+## Folder structure
 
-## Getting Started
+```
+agent_with_mcp/
+├── main.py                  # Main agent loop
+├── mcp_config.json          # MCP server connection config
+├── 1_mcp_client_demo.py     # MCP client feature demo
+├── crm_db/
+│   └── crm.json             # Customer and purchase history data
+└── tools/
+    ├── memory_mcp.py        # Memory management MCP server (STDIO)
+    ├── retrieval_mcp.py     # Search and customer analysis MCP server (HTTP)
+    └── tools.py             # Local tools (search_web)
+```
 
-1. If you haven't already, install the project by following the `Getting Started` instructions in the project root [README](../../../README.md).
+## MCP server configuration
 
-2. Once the `ai-launchpad` project is installed, navigate to the `ai_launchpad/agents_module/agent_with_mcp` directory and start running the code in any file.
+### memory_mcp.py (STDIO mode)
+- **Launched automatically as a child process** when main.py runs. No separate launch needed.
+- **Tools**: `manage_memories`, `get_memories`
 
-    - Any python file that begins with a number (e.g. 1_file.py) is meant to be run in interactive mode. Highlight the lines of code you want to run and press `shift+enter` to run them. Running the file as a script will produce all of the outputs at once which may not be helpful.
+### retrieval_mcp.py (HTTP mode)
+- **Must be started in a separate terminal before running main.py**
+- **Tools**: `search_products`, `search_faq`
+- **Resources**: `status://last_updated`, `user://profile/{user_id}`
+- **Prompts**: `analyze_customer` (customer purchase history analysis)
 
-3. The `main.py` file contains the full agent loop. You can run this file as a script to see the agent in action. Follow the video on youtube for a detailed walkthrough.
+## How to run
 
-## Resources
+**Terminal 1** — run the retrieval MCP server:
+```bash
+cd ai_launchpad/agents_module/agent_with_mcp
+uv run python tools/retrieval_mcp.py
+```
 
-- [Official MCP Docs](https://modelcontextprotocol.io/docs/getting-started/intro)
-- [FastMCP Repository](https://github.com/jlowin/fastmcp)
-- [Official FastMCP Docs](https://gofastmcp.com/getting-started/welcome)
-- [FastMCP Client Setup](https://gofastmcp.com/clients/client)
-- [MCP Inspector (requires NodeJS)](https://modelcontextprotocol.io/legacy/tools/inspector#python)
-- [OpenAI API - Docs](https://platform.openai.com/docs/api-reference/introduction)
-- [OpenAI API - Function Calling](https://platform.openai.com/docs/guides/function-calling/function-calling-behavior#page-top)
-- [ChromaDB Docs](https://docs.trychroma.com/docs/overview/getting-started)
-- [Tavily Docs](https://docs.tavily.com/sdk/python/quick-start)
+**Terminal 2** — run the agent:
+```bash
+cd ai_launchpad/agents_module/agent_with_mcp
+uv run python main.py
+```
+
+## The three capabilities of MCP
+
+| Capability | Description | Example |
+|---|---|---|
+| **Tool** | Function call (has side effects) | search_products, manage_memories |
+| **Resource** | Read-only data | user://profile/1, status://last_updated |
+| **Prompt** | Prompt template generation | analyze_customer |
+
+## Remote deployment
+
+Since retrieval_mcp.py uses HTTP mode, once deployed to a server you can connect from anywhere just by changing the URL:
+
+```json
+// mcp_config.json
+{
+    "mcpServers": {
+        "retrieval": {
+            "url": "https://my-retrieval-server.com/mcp"  // change to the deployed server URL
+        }
+    }
+}
+```
+
+## References
+
+- [MCP official docs](https://modelcontextprotocol.io/docs/getting-started/intro)
+- [FastMCP docs](https://gofastmcp.com/getting-started/welcome)
+- [FastMCP client configuration](https://gofastmcp.com/clients/client)

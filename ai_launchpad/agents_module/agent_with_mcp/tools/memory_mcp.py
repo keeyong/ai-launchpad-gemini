@@ -1,23 +1,31 @@
 """
-A simple MCP server for managing long-term memory.
+Memory management MCP server (STDIO mode)
 
-In this example, we will use a simple in-memory store (dictionary) to manage memories. 
-In production, you would use a database like Postgres, MongoDB, or Redis for persistence.
+This file uses FastMCP to define an MCP server that manages long-term memory.
+It is launched automatically as a child process when main.py runs, and communicates over STDIO (standard input/output).
+There is no need to run it beforehand in a separate terminal.
+
+MCP tools provided:
+- manage_memories: create/update/delete memories
+- get_memories: retrieve all stored memories
+
+In a production environment you should use a persistent store such as Postgres or Redis instead of a dict.
 """
 from fastmcp import FastMCP
 from typing import Literal, Dict
 
-# Create our FastMCP server and give it a name
+# Create the MCP server. name is used as a prefix when the client distinguishes tools
+# e.g.: manage_memories → memory_manage_memories
 mcp = FastMCP(name="memory")
 
-# We will store memories in-memory as a dictionary
+# Dictionary for storing memories (lost when the process exits)
 memories = {}
 
 
 @mcp.tool()
 def manage_memories(
-    action: Literal["create", "update", "delete"], 
-    id: int, 
+    action: Literal["create", "update", "delete"],
+    id: int,
     content: str | None = None
 ) -> Dict[int, str]:
     """Manage memories.
@@ -35,18 +43,14 @@ def manage_memories(
         if id in memories:
             raise ValueError(f"Memory with id {id} already exists.")
         if content is None:
-            raise ValueError(
-                f"Content cannot be None when creating memory with id {id}."
-            )
+            raise ValueError(f"Content cannot be None when creating memory with id {id}.")
         memories[id] = content
 
     elif action == "update":
         if id not in memories:
             raise ValueError(f"Memory with id {id} does not exist.")
         if content is None:
-            raise ValueError(
-                f"Content cannot be None when updating memory with id {id}."
-            )
+            raise ValueError(f"Content cannot be None when updating memory with id {id}.")
         memories[id] = content
 
     elif action == "delete":
@@ -55,6 +59,7 @@ def manage_memories(
         del memories[id]
 
     return memories
+
 
 @mcp.tool()
 def get_memories() -> Dict[int, str]:
@@ -67,6 +72,6 @@ def get_memories() -> Dict[int, str]:
 
 
 if __name__ == "__main__":
-    # You can explicitly specify the transport type, defaults to STDIO
-    # See the retrieval_mcp.py for an example of HTTP transport
+    # If transport is not specified, it runs with the default STDIO
+    # STDIO: main.py runs this process as a child and communicates over stdin/stdout
     mcp.run()

@@ -8,24 +8,74 @@ There are many ways to implement retrieval. In this tutorial, we will cover the 
 - Vectors are a numerical representation of data. In the context of AI, vectors are typically used to represent text or images.
 - Vector databases are used for similarity search. This means finding the most similar vectors to a given query vector.
 - Chroma is a popular open-source vector database.
+
+## Overall flow of this file
+
+This file covers how an LLM can search for products using a vector database as a tool.
+
+### Overall structure
+
+    [Part 1] Build the Knowledge Base
+             - Convert product description text into embeddings (numeric vectors)
+             - Store them in ChromaDB
+             - Test similarity search
+
+    [Part 2] Connect the LLM + search tool (Retrieval)
+             - Define the search_products() function as a tool
+             - User question → model requests a search_products call
+             (See 2_tool_calling.py for the actual tool calling loop)
+
+Key points:
+- Embedding: the process of converting text into numeric vectors. Texts with similar meaning are located close together in vector space.
+- Similarity search: convert the user question into a vector, then find the closest vectors (= most relevant documents) in the DB.
+- ChromaDB's default embedding function declares onnxruntime as a dependency, but on Intel Mac + Python 3.13
+  there is no compatible wheel, so it can't be installed. Here we use the Google Embedding API instead to bypass onnxruntime.
 """
-from openai import OpenAI
+from google import genai
+from google.genai import types
 from dotenv import load_dotenv
 import chromadb
+from chromadb import EmbeddingFunction, Documents, Embeddings
+import os
 
 load_dotenv()
 
-client = OpenAI()
+client = genai.Client(api_key=os.environ["GOOGLE_API_KEY"])
+MODEL = "gemma-4-31b-it"
 
 
 ##########################################
-# Create the Knowledgebase
+# Part 1. Build the Knowledge Base
 ##########################################
+
+# ChromaDB declares onnxruntime as a dependency of its default embedding function, but
+# on Intel Mac + Python 3.13 there is no compatible wheel, so it can't be installed.
+# Even if onnxruntime is never actually used, the chromadb package declares it as a dependency,
+# so we skip its installation on Intel Mac via override-dependencies in pyproject.toml,
+# and replace the embedding function with our own implementation using the Google Embedding API.
+class GoogleEmbeddingFunction(EmbeddingFunction):
+    def __init__(self):
+        pass
+
+    def __call__(self, input: Documents) -> Embeddings:
+        result = client.models.embed_content(
+            model="models/gemini-embedding-001",
+            contents=input,
+        )
+        # Format required by chromadb: List[List[float]]
+        return [e.values for e in result.embeddings]
+
 
 chroma_client = chromadb.Client()
 
-collection = chroma_client.get_or_create_collection(name="products")
+# Create a collection to store product data (retrieves it if it already exists)
+collection = chroma_client.get_or_create_collection(
+    name="products",
+    embedding_function=GoogleEmbeddingFunction(),  # Use the Google Embedding API
+)
 
+# Store product description text in the DB
+# upsert: update if the same id already exists, otherwise insert
 collection.upsert(
     documents=[
         "SwiftStride Running Shorts: Engineered for peak performance, these lightweight running shorts feature a moisture-wicking fabric to keep you dry and comfortable. The built-in liner provides extra support, while a secure zippered back pocket is perfect for your keys or a small music device.",
@@ -35,17 +85,21 @@ collection.upsert(
     ids=["1", "2", "3"]
 )
 
+# Similarity search test: return the 1 product most relevant to the question
 results = collection.query(
     query_texts=["I just started running and I'm looking for some shorts."],
     n_results=1
 )
 
+print("\n[Similarity Search Test] 'I just started running and I'm looking for some shorts.'")
 print(results)
 
 
 ##########################################
-# Retrieval
+# Part 2. Connect the LLM + search tool (Retrieval)
 ##########################################
+# Register search_products() as a tool the LLM can use.
+# When a user question comes in, guide the LLM to call this tool instead of answering directly.
 
 def search_products(query: str, num_results: int = 3):
     """Search the product database and get back a list of products.
@@ -63,43 +117,48 @@ def search_products(query: str, num_results: int = 3):
     )
     return results
 
-tools = [
-    {
-        "type": "function",
-        "name": "search_products",
-        "description": "Search the product database and get back a list of products.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "The search query.",
-                },
-                "num_results": {
-                    "type": "integer",
-                    "description": "The number of results to return, max is 3.",
-                },
-            },
-            "required": ["query"],
-        },
-    },
-]
 
-messages = [
-    {
-        "role": "system",
-        "content": "Your name is Aura. You are a sales agent. You have access to a tool called `search_products` that allows you to search a product database. Do not rely on your own knowledge, always use the `search_products` tool to answer the user's questions.",
-    },
-    {"role": "user", "content": "I just started running and I'm looking for some shorts."},
-]
-
-response = client.responses.create(
-    model="gpt-4.1-mini-2025-04-14",
-    tools=tools,
-    input=messages,
+# Define the tool schema to pass to the model
+tools = types.Tool(
+    function_declarations=[
+        types.FunctionDeclaration(
+            name="search_products",
+            description="Search the product database and get back a list of products.",
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "query": types.Schema(
+                        type=types.Type.STRING,
+                        description="The search query.",
+                    ),
+                    "num_results": types.Schema(
+                        type=types.Type.INTEGER,
+                        description="The number of results to return, max is 3.",
+                    ),
+                },
+                required=["query"],
+            ),
+        )
+    ]
 )
 
-# Since we've implemented product search as a retreival tool, we get back a tool call.
-# We'd have to follow the tool calling loop which we covered in the previous step, `2_tool_calling.py`.
+# Pass the user question and the tool list to the model together
+contents = [
+    types.Content(role="user", parts=[types.Part(text="I just started running and I'm looking for some shorts.")]),
+]
 
-print(response.output)
+config = types.GenerateContentConfig(
+    system_instruction="Your name is Aura. You are a sales agent. You have access to a tool called `search_products` that allows you to search a product database. Do not rely on your own knowledge, always use the `search_products` tool to answer the user's questions.",
+    tools=[tools],
+)
+
+response = client.models.generate_content(
+    model=MODEL,
+    contents=contents,
+    config=config,
+)
+
+# You can see that the model requests a search_products call instead of answering directly.
+# See 2_tool_calling.py for the actual tool calling loop (execute function → pass result → final answer).
+print("\n[Model's Tool Call Request]")
+print(response.candidates[0].content)

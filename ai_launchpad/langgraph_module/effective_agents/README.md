@@ -1,21 +1,92 @@
-# Building Effective Agents
+# Building Effective Agents with LangGraph
 
-The world of AI and especially AI Agents is still in its infancy, and constantly changing. But with all the noise around new models, tools, and frameworks, it can be difficult to know where to start and to keep up.
+A tutorial that implements Anthropic's [Building Effective Agents](https://www.anthropic.com/engineering/building-effective-agents) guide with LangGraph.
+Understanding the core design patterns lets you solve almost any AI problem.
 
-Despite all of the hype, there are just a few key principles that have stood the test of time and are still essential for building effective agents. Those key principles and design patterns are best summarized by Anthropic's [Building Effective Agents](https://www.anthropic.com/engineering/building-effective-agents) blog post. I highly recommend reading it if you haven't already.
+## Model Used
 
-Here, we will implement Anthropic's entire guide using Langgraph. First, we will build the key building block of an effective agent: the augmented LLM. We will then implement the core AI workflows. Finally, we will build a powerful LinkedIn content creator agent that will leverage 4+ tools to create highly engaging content for LinkedIn.
+All files use **Google Gemini** (`gemini-2.5-flash`).
+Set `GOOGLE_API_KEY` in your `.env` file.
 
-**Understand the core design patterns in this guide and you'll be able to solve almost any problem with AI.**
+## Per-File Summary
 
-## Video
+| File | Pattern | Key Content | Run Time |
+|---|---|---|---|
+| `building_blocks/1_llm.py` | LLM Basics | Understanding the stateless property of LLMs | ~5s |
+| `building_blocks/2_augmented_llm.py` | Augmented LLM | Adding memory (MemorySaver) + tools (ToolNode) | ~15s |
+| `workflows/3_prompt_chaining.py` | Prompt Chaining | outline → draft → SEO (blog generation) | ~30s |
+| `workflows/4_routing.py` | Routing | Classify request, then branch to LinkedIn/Instagram/Blog | ~20s |
+| `workflows/5_parallelization.py` | Parallelization | Generate post + image + hashtags concurrently | ~30s |
+| `workflows/6_orchestrator-workers.py` | Orchestrator-Workers | Deep research (dynamic task distribution + parallel search) | ~60s |
+| `workflows/7_evaluator-optimizer.py` | Evaluator-Optimizer | Code generation + iterative quality improvement loop | ~30s |
+| `agents/8_agent.py` | Full Agent | LinkedIn content creator (autonomous planning + tools) | Interactive |
 
-[![Building Effective Agents](../../static/thumbnails/effective-agents-thumb.jpeg)](https://youtu.be/jsT4YUgz1E4)
+## How to Run
 
-## Getting Started
+Run from the project root (`ai-launchpad/`):
 
-1. If you haven't already, install the project by following the `Getting Started` instructions in the project root [README](../../../README.md).
-2. Once the `ai-launchpad` project is installed, navigate to the `langgraph_module/effective_agents` directory and start running the code in any file.
+```bash
+# Building Blocks
+uv run python ai_launchpad/langgraph_module/effective_agents/building_blocks/1_llm.py
+uv run python ai_launchpad/langgraph_module/effective_agents/building_blocks/2_augmented_llm.py
 
-    - If you're new to Langgraph and agents, I recommend starting with `1_llm.py` in the `building_blocks` directory and working your way up through the numbered files. However each file is self-contained so you can skip around as needed.
-    - Any python file that begins with a number (e.g. 1_file.py) is meant to be run in interactive mode. Highlight the lines of code you want to run and press `shift+enter` to run them. Running the file as a script will produce all of the outputs at once which may not be helpful.
+# Workflows
+uv run python ai_launchpad/langgraph_module/effective_agents/workflows/3_prompt_chaining.py
+uv run python ai_launchpad/langgraph_module/effective_agents/workflows/4_routing.py
+uv run python ai_launchpad/langgraph_module/effective_agents/workflows/5_parallelization.py
+uv run python ai_launchpad/langgraph_module/effective_agents/workflows/6_orchestrator-workers.py
+uv run python ai_launchpad/langgraph_module/effective_agents/workflows/7_evaluator-optimizer.py
+
+# Agent (interactive)
+uv run python ai_launchpad/langgraph_module/effective_agents/agents/8_agent.py
+```
+
+## Key Concepts Summary
+
+### LangGraph Basic Structure
+```python
+from langgraph.graph import StateGraph, END
+
+builder = StateGraph(MyState)
+builder.add_node("node_name", my_function)
+builder.set_entry_point("node_name")
+builder.add_edge("node_name", END)
+graph = builder.compile()
+
+graph.invoke(MyState(messages=["hello"]))
+```
+
+### Characteristics by Pattern
+
+| Pattern | When to Use | LangGraph Core |
+|---|---|---|
+| Prompt Chaining | Complex tasks with clearly defined steps | `add_edge` (sequential connection) |
+| Routing | When different processing is needed depending on the input | `add_conditional_edges` |
+| Parallelization | When independent tasks can be processed concurrently | Multiple `add_edge(START, ...)` |
+| Orchestrator-Workers | When the number of tasks cannot be known in advance | `Send` API |
+| Evaluator-Optimizer | When quality improves through iteration | Conditional loop |
+| Agent | Autonomous tasks where the steps cannot be known in advance | `MemorySaver` + `ToolNode` |
+
+### Workflow vs Agent
+
+```
+Workflow: clear steps → more stable, easier to optimize
+Agent:    unclear steps → more flexible, harder to predict
+
+→ Always start with the simplest solution
+```
+
+## Required API Keys
+
+| File | Required Key |
+|---|---|
+| 1-5 | `GOOGLE_API_KEY` |
+| 6 | `GOOGLE_API_KEY`, `TAVILY_API_KEY` |
+| 7 | `GOOGLE_API_KEY` |
+| 8 | `GOOGLE_API_KEY`, `TAVILY_API_KEY` |
+
+## References
+
+- [Anthropic: Building Effective Agents](https://www.anthropic.com/engineering/building-effective-agents)
+- [LangGraph Official Docs](https://langchain-ai.github.io/langgraph/)
+- [Google Gemini API](https://ai.google.dev/)

@@ -1,121 +1,251 @@
-# The AI Launchpad
+# AI Launchpad
 
-![AI Launchpad](ai_launchpad/static/ai-launchpad-logo-wide.png)
+A hands-on collection of tutorials, code templates, and runnable examples for building **AI agents** — from raw LLM calls all the way up to multi-agent systems with a web UI.
 
-This repo contains tutorials, code templates, and examples to help you build AI applications. Whether you're just learning or you have AI agents in production, I want to bring you as much value as possible. So please, open issues, leave me comments, and share your feedback.
-
-> Note: I'm rapidly iterating on this repo so things will be broken and incomplete at times.
-
-The AI Launchpad is a community for AI builders, entrepreneurs, and business leaders who want to learn, build, and solve real problems with AI. Get help, resources, connect with other builders, and accelerate your AI journey. 🚀
-
-Sign up for the [**AI Launchpad**](https://kenneth-liao.kit.com/join) waitlist and get access to the Discord server (live now!).
-
-If you want to support the project and help me create more content, you can [buy me a ☕](https://www.buymeacoffee.com/kennethliao). Thank you so much for your support!
-
-## About Me 👋🏼
-
-Hi! I'm Kenny, a Data Analytics Manager, AI Architect, and founder of the AI Launchpad. I also have a [YouTube channel](https://www.youtube.com/@KennethLiao) where **I teach you how to build AI solutions that solve real problems**.
+Every example is powered by **Google Gemini / Gemma** models and progresses from first principles (calling an LLM directly) to production-shaped patterns (LangGraph workflows, MCP tool servers, a LangGraph Server + Streamlit frontend).
 
 ---
 
-## Getting Started
+## What you'll learn
 
-1. **Install UV to Manage Python Projects**
+- **LLM fundamentals** — basic calls, system prompts, structured outputs, streaming
+- **Tool calling & retrieval** — function calling, web search (Tavily), vector search (ChromaDB)
+- **Memory** — short-term (conversation) and long-term (persistent) memory
+- **Agents** — autonomous plan → act → observe loops
+- **MCP (Model Context Protocol)** — exposing tools as standalone servers and consuming them
+- **Effective workflow patterns** — prompt chaining, routing, parallelization, orchestrator-workers, evaluator-optimizer (based on Anthropic's *Building Effective Agents*)
+- **Multi-agent systems** — a supervisor coordinating researcher and copywriter sub-agents
+- **Frontends** — serving graphs via LangGraph Server and a Streamlit chat UI
 
-    [UV](https://docs.astral.sh/uv/) is a python project manager that replaces pip, poetry, pyenv, and more. It's 10-100x faster than pip and I recommend using it for all of your python projects.
+---
 
-    For MacOS it's easiest to install with homebrew:
+## Tech stack
 
-    ```bash
-    brew install uv
-    ```
+| Area | Tooling |
+|---|---|
+| Language | Python `>=3.13,<3.14` |
+| Package manager | [uv](https://docs.astral.sh/uv/) |
+| LLM | Google Gemini / Gemma (`langchain-google-genai`, `google-genai`) |
+| Agent framework | [LangGraph](https://langchain-ai.github.io/langgraph/) |
+| Tool servers | [FastMCP](https://gofastmcp.com/) |
+| Vector store | [ChromaDB](https://www.trychroma.com/) |
+| Web search | [Tavily](https://tavily.com/) |
+| UI | [Streamlit](https://streamlit.io/) + LangGraph Server |
+| Observability | [LangSmith](https://smith.langchain.com/) (optional) |
 
-    For MacOS and Linux you can also run the following curl command:
+---
 
-    ```bash
-    curl -LsSf https://astral.sh/uv/install.sh | sh
-    ```
+## Getting started
 
-    For Windows using irm:
+### 1. Install uv
 
-    ```bash
-    powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-    ```
+`uv` replaces `pip`, `poetry`, and `pyenv` with a single fast tool.
 
-    There are several other ways to install uv. For more information, see the uv [documentation](https://docs.astral.sh/uv/getting-started/installation/).
+**macOS / Linux:**
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
 
-2. **Clone the Repository and Navigate to the Project Directory**
+**Windows:**
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
 
-    ```bash
-    git clone https://github.com/kenneth-liao/ai-launchpad.git
-    cd ai-launchpad
-    ```
+### 2. Clone and install dependencies
 
-3. **Create a Virtual Environment and Install Dependencies**
+```bash
+git clone https://github.com/keeyong/ai-launchpad-gemini.git
+cd ai-launchpad-gemini
+uv sync
+```
 
-    ```bash
-    uv sync
-    ```
+`uv sync` creates the `.venv/` virtual environment and installs every dependency from `pyproject.toml`.
 
-    By default, uv will create a virtual environment for you in the `.venv` directory in your project root.
+### 3. Configure API keys
 
-    This also installs the ai_launchpad project in editable mode so any changes to the codebase will be immediately reflected.
+Create a `.env` file in the project root:
 
-    Read more about managing python projects with [uv](https://docs.astral.sh/uv/guides/projects/).
+```env
+GOOGLE_API_KEY=...       # Required — all LLM calls and embeddings
+TAVILY_API_KEY=...       # Required — web search (any example that searches the web)
+LANGSMITH_API_KEY=...    # Optional — tracing / observability
+LANGSMITH_TRACING=false  # Optional — set to true to enable tracing
+```
 
-4. **Copy the .env.example file to .env and add your API keys**
+| Key | Get it from | Used for |
+|---|---|---|
+| `GOOGLE_API_KEY` | [Google AI Studio](https://aistudio.google.com/) | Every LLM call and embedding |
+| `TAVILY_API_KEY` | [Tavily](https://tavily.com/) | Web search tool (free tier, no card) |
+| `LANGSMITH_API_KEY` | [LangSmith](https://smith.langchain.com/) | Agent tracing (optional) |
 
-    If on MacOS or Linux you can run the following command:
+> **Note:** Keep all keys in the root `.env`. Examples that use web search (tool calling, the researcher agent, orchestrator-workers, the supervisor, the frontend) need **both** `GOOGLE_API_KEY` and `TAVILY_API_KEY`.
 
-    ```bash
-    cp .env.example .env
-    ```
+### 4. Run your first example
 
-    **REQUIRED KEYS**
+```bash
+uv run python ai_launchpad/agents_module/agent_from_scratch/1_llms.py
+```
 
-    We use OpenAI as the default LLM provider and Tavily for search.
+---
 
-    **[Agents module](ai_launchpad/agents_module/README.md):**
+## Project structure
 
-    - [OPENAI_API_KEY](https://platform.openai.com/account/api-keys) (required)
-    - [TAVILY_API_KEY](https://tavily.com/) (required)
+```
+ai-launchpad/
+├── pyproject.toml
+├── .env                          # your API keys (not committed)
+└── ai_launchpad/
+    ├── agents_module/            # Agents from first principles
+    │   ├── agent_from_scratch/   # 1_llms → ... → 6_agent
+    │   └── agent_with_mcp/       # the same agent, tools split into MCP servers
+    └── langgraph_module/         # LangGraph-based agents
+        ├── effective_agents/     # building blocks + workflow patterns + full agent
+        │   ├── building_blocks/  # 1_llm, 2_augmented_llm
+        │   ├── workflows/        # 3_prompt_chaining → 7_evaluator-optimizer
+        │   └── agents/           # 8_agent (autonomous LinkedIn writer)
+        ├── multi_agent/          # supervisor coordinating sub-agents
+        │   └── supervisor/       # supervisor + researcher + copywriter
+        ├── frontends/            # Streamlit UI + the agents it serves
+        │   ├── agents/           # researcher.py, planner.py
+        │   └── streamlit_ui/     # app.py (UI), api.py (LangGraph SDK client)
+        └── langgraph_server/     # langgraph.json — graph deployment config
+```
 
-    **[Langgraph module](ai_launchpad/langgraph_module/README.md):**
+---
 
-    - [OPENAI_API_KEY](https://platform.openai.com/account/api-keys) (required)
-    - [TAVILY_API_KEY](https://tavily.com/) (required)
-    - [LANGSMITH_API_KEY](https://smith.langchain.com/) (optional)
+## Modules
 
-    I highly recommend getting a free Langsmith API key for observability which is critical for debugging and optimizing AI applications built with Langgraph.
+### 1. `agents_module/agent_from_scratch`
 
-    The project also has the Anthropic (langchain_anthropic) and Ollama (langchain_ollama) langchain integrations installed so you can easily switch to Anthropic or Ollama models if you prefer.
+A numbered tutorial series. Run them in order — each builds on the previous concept. Files **5** and **6** are interactive REPLs (they loop on input).
 
-5. **Run the Code!**
+| File | Concept |
+|---|---|
+| `1_llms.py` | Basic calls, system prompts, structured outputs, streaming |
+| `2_tool_calling.py` | Function calling + Tavily web search |
+| `3_retrieval.py` | Vector search over a product catalog (ChromaDB + Gemini embeddings) |
+| `4_long_term_memory.py` | Persistent memory the agent can read/write |
+| `5_short_term_memory.py` | Conversation memory across turns *(interactive)* |
+| `6_agent.py` | A complete agent: plan → use tools → answer *(interactive)* |
 
-    **This project uses ipykernel for interactive development!**
+```bash
+uv run python ai_launchpad/agents_module/agent_from_scratch/1_llms.py
+# ...through...
+uv run python ai_launchpad/agents_module/agent_from_scratch/6_agent.py
+```
 
-    I like it because you can...
-    - Highlight blocks of code in any python file and run it in an interactive python window.
-    - It's easy to experiment with code and see how each component works.
+### 2. `agents_module/agent_with_mcp`
 
-    Many of the example python files are written not as complete scripts, but rather as interactive files that you can run line by line. If you do run these files as scripts, you will see all of the outputs at once which may not be useful.
+The same agent as `6_agent.py`, but its tools are extracted into standalone **MCP servers** (`tools/memory_mcp.py`, `tools/retrieval_mcp.py`). Server connections are declared in `mcp_config.json`; the agent auto-discovers their tools.
 
-    Filenames that start with a number are meant to be run in interactive mode. Highlight the lines of code you want to run and press `shift+enter` to run them.
+- **memory** server → stdio transport (launched automatically by the client)
+- **retrieval** server → HTTP transport on `http://127.0.0.1:8001/mcp` (must be started first)
 
-## Current Projects
+Run from inside the module directory (the config and demo use relative paths):
 
-As I release new tutorials and code templates, I'll add them here so make sure to follow the repo for updates!
+```bash
+cd ai_launchpad/agents_module/agent_with_mcp
 
-At some point I'll also be migrating past projects from my Youtube channel to this repo.
+# Terminal 1 — start the retrieval MCP server
+uv run python tools/retrieval_mcp.py
 
-### [Langgraph Module](ai_launchpad/langgraph_module/README.md)
+# Terminal 2 — explore the MCP servers (tools / resources / prompts)
+uv run python 1_mcp_client_demo.py
 
-1. [Building Effective Agents (langgraph_module/effective_agents)](ai_launchpad/langgraph_module/effective_agents/README.md)
-2. [Frontends for Langgraph Agents (langgraph_module/frontends)](ai_launchpad/langgraph_module/frontends/README.md)
-3. [Langgraph Server (langgraph_module/langgraph_server)](ai_launchpad/langgraph_module/langgraph_server/README.md)
-4. [Multi-Agent AI Applications (langgraph_module/multi_agent)](ai_launchpad/langgraph_module/multi_agent/README.md)
+# Terminal 2 — run the interactive agent
+uv run python main.py
+```
 
-### [Agents Module](ai_launchpad/agents_module/README.md)
+### 3. `langgraph_module/effective_agents`
 
-1. [Agent From Scratch (agents_module/agent_from_scratch)](ai_launchpad/agents_module/agent_from_scratch/README.md)
-2. [Agent With MCP (agents_module/agent_with_mcp)](ai_launchpad/agents_module/agent_with_mcp/README.md)
+Patterns from Anthropic's [*Building Effective Agents*](https://www.anthropic.com/research/building-effective-agents), implemented in LangGraph. All scripts here are non-interactive — they run a demo input and print the result.
+
+| File | Pattern |
+|---|---|
+| `building_blocks/1_llm.py` | Plain LLM call inside a graph |
+| `building_blocks/2_augmented_llm.py` | LLM augmented with tools + structured output |
+| `workflows/3_prompt_chaining.py` | Sequential steps: outline → draft → SEO |
+| `workflows/4_routing.py` | Classify input, route to a specialized handler |
+| `workflows/5_parallelization.py` | Run independent sub-tasks concurrently (post + image + hashtags) |
+| `workflows/6_orchestrator-workers.py` | Orchestrator plans tasks, workers execute in parallel, synthesizer merges |
+| `workflows/7_evaluator-optimizer.py` | Generate → evaluate → refine loop |
+| `agents/8_agent.py` | Fully autonomous LinkedIn content agent *(interactive)* |
+
+```bash
+uv run python ai_launchpad/langgraph_module/effective_agents/workflows/3_prompt_chaining.py
+```
+
+### 4. `langgraph_module/multi_agent/supervisor`
+
+A **supervisor** agent that plans a job and delegates to sub-agents: a **researcher** (web search → research report) and a **copywriter** (report → content). Output streams to color-coded panels via Rich. *(interactive)*
+
+```bash
+uv run python -m ai_launchpad.langgraph_module.multi_agent.supervisor.main
+```
+
+Example prompt: *"Write a LinkedIn post about how AI agents are changing the way we work."*
+
+### 5. `langgraph_module/frontends` + `langgraph_server`
+
+A web stack. `langgraph_server/langgraph.json` deploys three graphs — **Researcher**, **Planner**, and **LinkedInWriter** (from `effective_agents/agents/8_agent.py`). The Streamlit app talks to the running server through the LangGraph SDK (`streamlit_ui/api.py`).
+
+```bash
+# Terminal 1 — start the LangGraph Server (API on http://localhost:2024)
+cd ai_launchpad/langgraph_module/langgraph_server
+uv run langgraph dev
+
+# Terminal 2 — start the Streamlit UI (http://localhost:8501)
+cd ai_launchpad/langgraph_module/frontends/streamlit_ui
+uv run streamlit run app.py
+```
+
+---
+
+## Models used
+
+| Use case | Model |
+|---|---|
+| LLM (all modules) | `gemma-4-31b-it` |
+| Structured output / routing | `gemma-4-31b-it` (and `gemini-2.5-flash` variants where noted) |
+| Embeddings (vector search) | `models/gemini-embedding-001` |
+| Image generation (`5_parallelization.py`) | `imagen-4.0-generate-001` |
+
+To use a different model, change the `model=` argument where the client / `ChatGoogleGenerativeAI` is constructed (top of each file).
+
+---
+
+## Notes & gotchas
+
+- **Interactive scripts** (`5_short_term_memory.py`, `6_agent.py`, `agent_with_mcp/main.py`, `8_agent.py`, the supervisor) loop on `input()`. Type `exit` or `quit` to stop. To script them, pipe input: `printf "your question\nexit\n" | uv run python <script>`.
+- **Image generation requires a paid Google plan.** `5_parallelization.py` generates an image with Imagen; on a free-tier key the call returns a `400 (paid plan required)` and the script **gracefully falls back** to a text-only HTML preview (`post_preview.html`). Everything else still completes.
+- **MCP server order matters.** Start `retrieval_mcp.py` (HTTP on :8001) before running the MCP client/agent, and run them from the `agent_with_mcp/` directory so relative paths resolve.
+- **Gemini "thinking" content is a list of blocks**, not a plain string. When you read a response in your own code, use `response.text` (LangChain) — not `response.content` — to get the text.
+
+---
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `KeyError: 'GOOGLE_API_KEY'` / auth errors | Add the key to the root `.env` |
+| Web-search examples fail | Add `TAVILY_API_KEY` to `.env` |
+| `Connection refused` on :8001 | Start `tools/retrieval_mcp.py` first |
+| Image generation 400 error | Expected on free tier — output falls back to text only |
+| LangGraph Server can't load a graph | Run `langgraph dev` from `langgraph_server/`; ensure keys are available in the environment |
+
+---
+
+## References
+
+- [Google AI Studio](https://aistudio.google.com/) — get an API key
+- [Building Effective Agents](https://www.anthropic.com/research/building-effective-agents) — the patterns in `effective_agents`
+- [LangGraph documentation](https://langchain-ai.github.io/langgraph/)
+- [LangGraph Server](https://docs.langchain.com/langgraph-platform/langgraph-server)
+- [FastMCP documentation](https://gofastmcp.com/)
+- [uv documentation](https://docs.astral.sh/uv/)
+
+---
+
+## Credits
+
+This project is based on the original [ai-launchpad](https://github.com/kenneth-liao/ai-launchpad) by [Kenneth Liao](https://github.com/kenneth-liao). This fork migrates the examples from OpenAI to Google Gemini/Gemma and translates the documentation and comments to English.

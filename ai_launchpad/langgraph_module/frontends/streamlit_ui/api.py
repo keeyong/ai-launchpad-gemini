@@ -1,71 +1,97 @@
 """
-This file contains the API functions for the streamlit UI.
+LangGraph Server API client
 
-The easiest way to work with a Langgraph Server API in a frontend client is to use the langgraph_sdk: there are both python and javascript SDKs. Of course all of this can be done without the SDK by making requests via the requests or httpx libraries, but it's a convenient wrapper. In this example, we'll implement some of the core functions we need for a basic chat app. The complexity would grow if you want to add additional features such as human-in-the-loop.
+A collection of functions for the Streamlit UI to communicate with the LangGraph Server (localhost:2024).
+Wraps the REST API using langgraph_sdk.
 
-To see the full API documentation, see your API docs at `http://localhost:2024/docs` once you've started the Langgraph Server.
+## Key concepts
+- Assistant: an agent loaded into the LangGraph Server (defined in langgraph.json)
+- Thread: a single conversation session (a user can have multiple)
+- Run: a unit of executing an agent within a Thread
+
+## Prerequisites
+The LangGraph Server must be running:
+    cd ai_launchpad/langgraph_module/langgraph_server
+    langgraph dev
+→ API docs available at http://localhost:2024
 """
 from langgraph_sdk import get_sync_client
 from dotenv import load_dotenv
 from typing import Any
+
 load_dotenv()
 
+# LangGraph Server address (local development environment)
+# For production deployment, change this URL to the deployed server address
+LANGGRAPH_API_URL = "http://localhost:2024"
 
-# This can be a local or remote deployment URL, but it must point to a Langgraph Server
-langgraph_api = "http://localhost:2024"
-
-# Initialize the client that will handle all API requests to the Langgraph Server
-client = get_sync_client(url=langgraph_api)
+# Initialize the langgraph_sdk client — all API requests go through this client
+client = get_sync_client(url=LANGGRAPH_API_URL)
 
 
 #################################
-# Core API Functions
+# Assistant API
 #################################
 
 def get_assistants():
-    response = client.assistants.search()
-    return response
+    """Return the list of all agents (Assistants) loaded into the LangGraph Server.
+    This includes Researcher, Planner, LinkedInWriter, etc. as defined in langgraph.json.
+    """
+    return client.assistants.search()
+
+
+#################################
+# Thread (conversation session) API
+#################################
 
 def create_thread(user_id: str):
-    response = client.threads.create(
-        metadata={
-            "user_id": user_id,
-        }
-    )
-    return response
+    """Create a new conversation thread.
+    Stores user_id as metadata to distinguish conversations per user.
+    """
+    return client.threads.create(metadata={"user_id": user_id})
+
 
 def search_threads(user_id: str):
-    response = client.threads.search(
-        metadata={
-            "user_id": user_id,
-        }
-    )
-    return response
+    """Look up all conversation threads for a given user."""
+    return client.threads.search(metadata={"user_id": user_id})
+
 
 def delete_thread(thread_id: str):
-    response = client.threads.delete(thread_id)
-    return response
+    """Delete a given thread."""
+    return client.threads.delete(thread_id)
+
 
 def delete_all_threads(user_id: str):
+    """Delete all threads for a given user. (cleanup tool for development/testing)"""
     threads = search_threads(user_id)
     for thread in threads:
         delete_thread(thread["thread_id"])
 
+
 def get_thread_state(thread_id: str):
-    response = client.threads.get_state(thread_id)
-    return response
+    """Return the thread's current state (including message history).
+    Used by the Streamlit UI to restore a previous conversation.
+    """
+    return client.threads.get_state(thread_id)
+
+
+#################################
+# Run (agent execution) API
+#################################
 
 def run_thread_stream(assistant_id: str, thread_id: str, input: dict[str, Any]):
-    """
-    This function processes the raw stream from the graph, yielding a string that can be rendered in the UI.
+    """Run the agent and yield the response as a stream.
+
+    Receives message chunks in real time via stream_mode="messages-tuple"
+    and passes them to Streamlit's st.write_stream().
 
     Args:
-        assistant_id (str): The assistant ID
-        thread_id (str): The thread ID
-        input (dict[str, Any]): The input to the graph
+        assistant_id: ID of the agent to run
+        thread_id: conversation thread ID
+        input: input to pass to the agent (e.g., {"messages": ["Hello"]})
 
     Yields:
-        str: The processed response from the graph
+        str: streaming response text or tool call info
     """
     for chunk in client.runs.stream(
         thread_id=thread_id,
@@ -73,44 +99,40 @@ def run_thread_stream(assistant_id: str, thread_id: str, input: dict[str, Any]):
         input=input,
         stream_mode="messages-tuple",
     ):
-
-        # We're only interested in the messages event
-        # You can add additional logic to handle other events such as metadata
-        # Note that the payload of the chunk depends on the stream_mode
+        # Only handle "messages" events (ignore metadata, error, etc.)
         if chunk.event == "messages":
-            # yield chunk
-
-            # We only want to yield AI messages
-            # If you want to see the raw chunks, uncomment the `yield chunk` line above
             if chunk.data[0]["type"] == "AIMessageChunk":
-                # If the AI message contains tool calls, we want to yield the tool call name and arguments
                 if chunk.data[0]["tool_call_chunks"]:
+                    # On tool call: stream the tool name and arguments
                     tool_chunk = chunk.data[0]["tool_call_chunks"][0]
                     if tool_chunk["name"]:
                         yield tool_chunk["name"]
                     else:
                         yield tool_chunk["args"]
-                # If the AI message does not contain tool calls, we want to yield the content
                 else:
+                    # Regular text response: stream the content
                     yield chunk.data[0]["content"]
 
 
 #################################
-# Cleanup
+# Development tools (for cleanup)
 #################################
 
 async def main():
-    """
-    Convenience function to cleanup all threads for a user. You can use this to manage your Langgraph Server environment while you're testing and developing.
-    """
+    """Delete all threads for a given user.
+    Used to reset the LangGraph Server environment during development/testing.
 
+    Run:
+        uv run python -m ai_launchpad.langgraph_module.frontends.streamlit_ui.api
+    """
     user_id = "kenny"
+    print(f"[cleanup] Deleting all threads for '{user_id}'...")
     delete_all_threads(user_id)
+    print("[cleanup] Done")
 
 
 if __name__ == "__main__":
     import asyncio
     import nest_asyncio
     nest_asyncio.apply()
-
     asyncio.run(main())

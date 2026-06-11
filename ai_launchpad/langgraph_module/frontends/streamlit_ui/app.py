@@ -1,9 +1,18 @@
 """
-Chat App for Langgraph Agents using Streamlit.
+Streamlit chat UI for LangGraph agents
 
-This is a basic chat app/UI for interacting with Langgraph Agents via the Langgraph Server API. The app allows you to connect any Langgraph agents to a web UI, manage conversations, stream responses, and more.
+A web UI for chatting with agents through the LangGraph Server API.
+- Sidebar: select an agent, manage the conversation list (create/delete)
+- Main: chat interface (streaming responses, tool call result display)
 
-This is a great starting point for learning how to build a full-stack AI application.
+## Prerequisites
+1. The LangGraph Server must be running:
+       cd ai_launchpad/langgraph_module/langgraph_server
+       langgraph dev
+
+2. Run Streamlit:
+       cd ai_launchpad/langgraph_module/frontends/streamlit_ui
+       streamlit run app.py
 """
 import streamlit as st
 from ai_launchpad.langgraph_module.frontends.streamlit_ui.api import (
@@ -18,77 +27,80 @@ import json
 
 
 #################################
-# Session State Management
+# Session state management
 #################################
 
 def initialize_session_state(user_id: str):
-    """
-    Initialize the session state with the user ID and other data we need to manage the chat app. Setting the user_id allows us to tag conversations to a user and manage conversations across sessions.
+    """Initialize the session state when the app starts.
+
+    st.session_state is Streamlit's server-side state store.
+    Values persist across page re-renders.
 
     Args:
-        user_id (str): The user ID
+        user_id: User identifier — used for tagging and searching threads
     """
     if "user_id" not in st.session_state:
         st.session_state.user_id = user_id
+
     if "assistants" not in st.session_state:
+        # Fetch the agent list from the LangGraph Server → store as a {name: ID} dict
         assistants_list = get_assistants()
-        # Store assistants as a dict of {name: id} for easy lookup
-        st.session_state.assistants = {assistant["name"]: assistant["assistant_id"] for assistant in assistants_list}
+        st.session_state.assistants = {
+            assistant["name"]: assistant["assistant_id"]
+            for assistant in assistants_list
+        }
+
     if "active_assistant_id" not in st.session_state:
+        # Default: the first agent
         st.session_state.active_assistant_id = list(st.session_state.assistants.values())[0]
+
     if "thread_ids" not in st.session_state:
+        # Restore the user's existing conversation thread list
         st.session_state.thread_ids = []
         threads = search_threads(st.session_state.user_id)
         for thread in threads:
             st.session_state.thread_ids.append(thread["thread_id"])
+
     if "selected_thread_id" not in st.session_state:
+        # Default: the most recent thread (None if there are none)
         if st.session_state.thread_ids:
-            st.session_state.selected_thread_id = st.session_state.thread_ids[-1]  # newest thread
+            st.session_state.selected_thread_id = st.session_state.thread_ids[-1]
         else:
             st.session_state.selected_thread_id = None
+
     if "thread_state" not in st.session_state:
         st.session_state.thread_state = {}
 
 
 def create_new_thread(user_id: str):
-    """
-    Create a new thread and update the session thread state to reflect the new thread.
-
-    Args:
-        user_id (str): The user ID
-    """
+    """Create a new conversation thread and update the selection state."""
     thread = create_thread(user_id)
     st.session_state.thread_ids.append(thread["thread_id"])
     st.session_state.thread_state = get_thread_state(thread["thread_id"])
-    # Select the new thread
     st.session_state.selected_thread_id = thread["thread_id"]
-    st.rerun()
+    st.rerun()  # Re-render the UI
 
 
 def delete_thread_and_update_state(thread_id: str):
-    """
-    Delete a thread and update the session state to reflect the deleted thread.
-
-    Args:
-        thread_id (str): The thread ID
-    """
+    """Delete the thread and update the session state."""
     delete_thread(thread_id)
     st.session_state.thread_ids.remove(thread_id)
-    # Clear thread state since we deleted the current thread
     st.session_state.thread_state = {}
     st.rerun()
 
 
+# Initialize the session on app start (replace user_id with login info in a real service)
 initialize_session_state(user_id="kenny")
 
 
 #################################
-# UI
+# Sidebar UI
 #################################
 
 with st.sidebar:
     st.write("User ID: " + st.session_state.user_id)
 
+    # Agent selection dropdown (Researcher, Planner, LinkedInWriter, etc.)
     assistant = st.selectbox("Select Assistant", list(st.session_state.assistants.keys()))
     st.session_state.active_assistant_id = st.session_state.assistants[assistant]
 
@@ -99,13 +111,17 @@ with st.sidebar:
 
     if st.session_state.thread_ids:
         def _on_select_thread():
-            # Callback to load the thread state when a new thread is selected
+            """Load the message history of the selected thread when a different conversation is chosen"""
             st.session_state.thread_state = get_thread_state(st.session_state.selected_thread_id)
 
-        # Set default if no selection exists
-        if "selected_thread_id" not in st.session_state or st.session_state.selected_thread_id not in st.session_state.thread_ids:
-            st.session_state.selected_thread_id = st.session_state.thread_ids[-1]  # newest thread
+        # If the selected thread is not in the list, reset to the latest thread
+        if (
+            "selected_thread_id" not in st.session_state
+            or st.session_state.selected_thread_id not in st.session_state.thread_ids
+        ):
+            st.session_state.selected_thread_id = st.session_state.thread_ids[-1]
 
+        # Conversation list radio buttons (show only the first 8 chars of thread_id)
         st.radio(
             "Select Conversation",
             options=st.session_state.thread_ids,
@@ -119,52 +135,61 @@ with st.sidebar:
             delete_thread_and_update_state(st.session_state.selected_thread_id)
 
 
+#################################
+# Main chat UI
+#################################
+
 st.title(f"Chatting with {assistant}")
 
-
-# The thread_state already tracks the messages, so we just need to display them
-if st.session_state.selected_thread_id and st.session_state.selected_thread_id in st.session_state.thread_ids:
+# Load the message history of the selected thread from the LangGraph Server
+if (
+    st.session_state.selected_thread_id
+    and st.session_state.selected_thread_id in st.session_state.thread_ids
+):
     st.session_state.thread_state = get_thread_state(st.session_state.selected_thread_id)
 
-# Display chat messages from the thread_state on app rerun
+# Display the thread state's message list in order
 if st.session_state.thread_state:
     for message in st.session_state.thread_state["values"].get("messages", []):
-        # Apply some formatting depending on the message type
         if message["type"] == "tool":
-            with st.expander(f"🛠️ {message["name"]} < RESULTS > "):
+            # Tool execution result → show in a collapsible expander
+            with st.expander(f"🛠️ {message['name']} < RESULTS >"):
                 try:
-                    json_message = json.loads(message["content"])
-                    st.json(json_message)
-                except:
+                    st.json(json.loads(message["content"]))
+                except Exception:
                     st.write(message["content"])
         elif message["type"] == "ai" and message["tool_calls"]:
+            # Message where the AI calls a tool → show the tool name and arguments
             with st.chat_message("ai"):
-                st.markdown(f"🛠️ {message['tool_calls'][0]["name"]} < CALL >")
-                st.json(message['tool_calls'][0]["args"])
+                st.markdown(f"🛠️ {message['tool_calls'][0]['name']} < CALL >")
+                st.json(message["tool_calls"][0]["args"])
         else:
+            # Regular user/AI message
             with st.chat_message(message["type"]):
                 st.markdown(message["content"])
 
-    # Accept user input
+    # User input box
     if prompt := st.chat_input("Send a message..."):
-        # The chat messages here are for immediate display in the UI.
-        # On the next render, all messages will be loaded from the thread_state
-
-        # Display user message in chat message container
+        # Show the user message immediately (display before the next render)
         with st.chat_message("user"):
             st.markdown(prompt)
 
-        # Display assistant response in chat message container
+        # Stream and display the agent response
         with st.chat_message("assistant"):
-            stream = run_thread_stream(st.session_state.active_assistant_id, st.session_state.selected_thread_id, {"messages": [prompt]})
-            response = st.write_stream(stream)
+            stream = run_thread_stream(
+                st.session_state.active_assistant_id,
+                st.session_state.selected_thread_id,
+                {"messages": [prompt]},
+            )
+            st.write_stream(stream)
 
-        # Rerun the app to load the new messages from the thread_state
+        # Re-render the whole UI after the response completes (reload messages from thread_state)
         st.rerun()
+
 else:
     st.write("Create a new conversation to start chatting...")
 
-# At the very bottom of every chat, we'll include the full session state for debugging
-# Expand this section in the UI to inspect the full state of the app at any point
+
+# Debug panel — inspect the entire session state as JSON
 with st.expander("<DEBUG> Session State"):
     st.write(st.session_state)
